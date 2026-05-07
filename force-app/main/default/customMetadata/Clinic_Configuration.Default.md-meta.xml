@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Default</label>
+    <protected>false</protected>
+    <values>
+        <field>Default_Consultation_Fee__c</field>
+        <value xsi:type="xsd:double">200.0</value>
+    </values>
+    <values>
+        <field>Evening_End_Time__c</field>
+        <value xsi:type="xsd:string">21:00</value>
+    </values>
+    <values>
+        <field>Evening_Start_Time__c</field>
+        <value xsi:type="xsd:string">18:00</value>
+    </values>
+    <values>
+        <field>Late_Threshold_Minutes__c</field>
+        <value xsi:type="xsd:double">10.0</value>
+    </values>
+    <values>
+        <field>Morning_End_Time__c</field>
+        <value xsi:type="xsd:string">13:00</value>
+    </values>
+    <values>
+        <field>Morning_Start_Time__c</field>
+        <value xsi:type="xsd:string">10:00</value>
+    </values>
+    <values>
+        <field>Online_Booking_Enabled__c</field>
+        <value xsi:type="xsd:boolean">false</value>
+    </values>
+    <values>
+        <field>SMS_Enabled__c</field>
+        <value xsi:type="xsd:boolean">false</value>
+    </values>
+    <values>
+        <field>Slot_Duration_Minutes__c</field>
+        <value xsi:type="xsd:double">15.0</value>
+    </values>
+    <values>
+        <field>Visit_Summary_Public_URL_Base__c</field>
+        <value xsi:type="xsd:string"></value>
+    </values>
+    <values>
+        <field>Working_Days__c</field>
+        <value xsi:type="xsd:string">Mon,Tue,Wed,Thu,Fri,Sat</value>
+    </values>
+</CustomMetadata>
