@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CompactLayout xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Patient_Compact</fullName>
+    <fields>Contact__c</fields>
+    <fields>Age__c</fields>
+    <fields>Gender__c</fields>
+    <fields>Blood_Group__c</fields>
+    <fields>Status__c</fields>
+    <label>Patient Compact</label>
+</CompactLayout>

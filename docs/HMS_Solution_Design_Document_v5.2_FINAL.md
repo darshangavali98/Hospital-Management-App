@@ -3,13 +3,13 @@ title: "Hospital Management System — Solution Design Document"
 subtitle: "Solo Clinic to Multi-Specialty SaaS on Salesforce Developer Edition"
 author: "Principal Solution Architect (with Darshan as Developer-Owner)"
 date: "May 6, 2026"
-version: "5.1 (THE BIBLE — final pre-Sprint 1, supersedes v5.0 with sanity-check fixes)"
+version: "5.2 (THE BIBLE — final pre-Sprint 1, supersedes v5.1 with second-pass audit fixes)"
 classification: "Internal — Solution Architecture Reference"
 ---
 
 # Hospital Management System
 
-## Solution Design Document (SDD) — v5.1 THE BIBLE
+## Solution Design Document (SDD) — v5.2 THE BIBLE
 
 > **This document is the single source of truth for the entire HMS project.** It is read by multiple Claude accounts, each helping Darshan with different sprints. Any deviation from this document requires an explicit version bump (v5.1, v5.2, etc.) and re-distribution to all Claude project sources.
 
@@ -19,7 +19,7 @@ classification: "Internal — Solution Architecture Reference"
 | **Primary User (Phase 1)** | Solo General Physician — Darshan's wife's clinic, Pimpri, Maharashtra |
 | **End Goal** | Sellable product for solo-OPD doctors and (later) multi-specialty hospitals |
 | **Platform** | Salesforce Developer Edition (free, permanent, all phases) |
-| **Document Version** | 5.1 (THE BIBLE — sanity-checked, locked) |
+| **Document Version** | 5.2 (THE BIBLE — second-pass audit fixes, locked) |
 | **Date** | May 6, 2026 |
 | **Status** | Locked — Approved for Sprint 1 onward |
 | **Build Cadence** | Weekly sprints, build-one-feature-test-then-next |
@@ -54,6 +54,7 @@ If you are a Claude in any account reading this document:
 - Phrases like "wife's clinic" mean the real, live clinic of Darshan's wife — a general physician in Pimpri, Maharashtra. This is a production system, not a learning toy.
 - If a sprint `.md` file is in your context, that file scopes *what to teach this week*. The SDD scopes *the whole product*.
 - Always teach in the C.A.B.R. method (Concept → Attempt → Breakdown → Reinforce) per project instructions.
+- Always check for the keyword `by Darshan` at message end. If absent, ask who's writing.
 
 ### 0.4 Versioning Discipline
 
@@ -346,7 +347,7 @@ This is the differentiator. Built into the design from Day 1.
 - **Apex Classes:** ~47 (controllers / services / selectors / utilities / async / integration / tests)
 - **Apex Triggers:** 10 (one per object that needs trigger logic)
 - **Flows:** ~8
-- **Validation Rules:** ~26
+- **Validation Rules:** ~30
 - **Static Resources:** 2 (jsPDF, Chart.js)
 - **Named Credentials:** 2 (sandbox)
 - **Salesforce Site:** 1
@@ -396,6 +397,7 @@ If any feature you instinctively want to suggest is paid, **stop, name it as pai
 | Default Language | English | UI consistency |
 | Default Time Zone | (GMT+05:30) India Standard Time (Asia/Kolkata) | Appointments must be in IST |
 | Currency Locale | Indian Rupee – INR | Receipts must show ₹, not $ |
+| First Day of Week | Monday | Indian clinics typically work Mon–Sat with Sunday off; week calculations must align |
 | Used Data Space | (verify before Sprint 1) | Should be ~0% |
 | Used File Space | (verify before Sprint 1) | Should be ~0% |
 
@@ -665,7 +667,7 @@ Legend:  MD = Master-Detail │ Lkp = Lookup │ CDL = ContentDocumentLink │ R
 | `EDD__c` | Formula(Date) | System | Maternity RT only. `LMP_Date__c + 280` (Estimated Delivery Date). |
 | `Gravida__c` | Number(2,0) | No | Maternity RT only. Total pregnancies (incl. current). |
 | `Para__c` | Number(2,0) | No | Maternity RT only. Live births. |
-| `Public_Visit_Summary_Token__c` | Text(40) | System | Random token for public visit-summary link sharing. Set once on Patient creation. Indexed external ID. |
+| `Public_Visit_Summary_Token__c` | Text(40) | System | Random token for public visit-summary link sharing. Set once on Patient creation. **External ID + Unique (Case-Sensitive) = true.** TokenGenerator retries on duplicate-key exception. |
 | `Is_Archived__c` | Checkbox | No | Default false. Soft-delete flag for backup batch. |
 | `Archived_Date__c` | Date | No | Set by BackupBatch when archiving. |
 | `External_Patient_ID__c` | Text(50) | No | External ID, unique. For data migration from existing records. |
@@ -718,7 +720,7 @@ Legend:  MD = Master-Detail │ Lkp = Lookup │ CDL = ContentDocumentLink │ R
 | `Appointment_DateTime__c` | DateTime | Yes | Validation: not in past for new bookings (Status = Scheduled). |
 | `Duration_Minutes__c` | Number(3,0) | Yes | Default 15 (from Specialty_Configuration__mdt) |
 | `End_DateTime__c` | Formula(DateTime) | System | `Appointment_DateTime__c + (Duration_Minutes__c / 1440)` (1440 = minutes per day) |
-| `Session__c` | Picklist | Yes | Morning / Evening — auto-set on insert via trigger based on Appointment_DateTime |
+| `Session__c` | Picklist | **No (field) / Yes (effective)** | Morning / Evening — auto-set on insert via trigger based on Appointment_DateTime. Field-level Required = NO so trigger can populate it; validation rule `Session_Required_After_Trigger` enforces non-null. |
 | `Status__c` | Picklist | Yes | Scheduled, Confirmed, Checked-In, In-Progress, Completed, Cancelled, No-Show. Default Scheduled. |
 | `Mode__c` | Picklist | Yes | Online-Self-Booked, Phone, Walk-In. Default Phone. |
 | `Reason_for_Visit__c` | Long Text Area(500) | No | |
@@ -932,7 +934,7 @@ On patient check-in:
 | `Lab_Order__c` | Lookup(Lab_Order__c) | No | Optional — some reports arrive without prior order |
 | `Patient__c` | Lookup(Patient__c) | Yes | |
 | `Report_Date__c` | Date | Yes | |
-| `Status__c` | Picklist | Yes | Received, Reviewed, Abnormal-Flagged. Default Received. |
+| `Status__c` | Picklist | Yes | Received, Reviewed. Default Received. (Abnormal indication is via `Critical_Value_Flag__c` checkbox — independent of status.) |
 | `Doctor_Summary__c` | Long Text Area(2000) | Conditional | Required when Status = Reviewed (validation rule) |
 | `Patient_Friendly_Summary__c` | Long Text Area(500) | No | Plain-language summary for patient — Phase 2 trigger for Visit Summary Card |
 | `Critical_Value_Flag__c` | Checkbox | No | Default false. Manual flag. |
@@ -985,7 +987,7 @@ On patient check-in:
 | `Unit_Price__c` | Currency(8,2) | Yes | Defaults from `Service__r.Default_Price__c` |
 | `Quantity__c` | Number(4,0) | Yes | Default 1 |
 | `Discount__c` | Currency(8,2) | No | Default 0. Flat discount per line. |
-| `Subtotal_Line__c` | Formula(Currency) | System | `(Unit_Price__c * Quantity__c) - Discount__c` |
+| `Subtotal_Line__c` | Formula(Currency) | System | `Unit_Price__c * Quantity__c` (gross line total — discount is subtracted at invoice level via Total_Discount__c roll-up to avoid double-counting) |
 
 ### 7.14 Service__c
 
@@ -1070,6 +1072,8 @@ On patient check-in:
 **OWD:** Private
 
 > **Phase 2 only.** Phase 1 family grouping is via Account. This junction adds explicit relationship types when needed (e.g., to flag mother→child for hereditary tracking).
+>
+> **Phase 2 validation rule:** `Self_Reference_Blocked: Patient_From__c = Patient_To__c` with message "A patient cannot have a family relationship to themselves." (Prevents nonsense records like a person being their own parent.)
 
 | Field API Name | Type | Required | Description |
 |---|---|---|---|
@@ -1170,7 +1174,8 @@ On patient check-in:
 | Patient__c | DOB_Not_Too_Old | `Date_of_Birth__c < (TODAY() - 365 * 120)` | "Date of Birth cannot be more than 120 years ago." |
 | Patient__c | Pediatric_Guardian_Required | `AND( RecordType.DeveloperName = "Pediatric", Age__c < 18, ISBLANK(Guardian_Name__c) )` | "Guardian Name is required for pediatric patients." |
 | Patient__c | Maternity_LMP_Required | `AND( RecordType.DeveloperName = "Maternity", ISBLANK(LMP_Date__c) )` | "LMP date is required for maternity patients." |
-| Appointment__c | Apt_Not_In_Past | `AND( ISNEW(), Appointment_DateTime__c < NOW() )` | "Appointment date/time cannot be in the past for new bookings." |
+| Appointment__c | Apt_Not_In_Past | `AND( OR(ISNEW(), ISCHANGED(Appointment_DateTime__c)), Appointment_DateTime__c < NOW(), NOT(ISPICKVAL(Status__c, "Completed")), NOT(ISPICKVAL(Status__c, "Cancelled")), NOT(ISPICKVAL(Status__c, "No-Show")) )` | "Appointment date/time cannot be in the past." |
+| Appointment__c | Session_Required_After_Trigger | `ISBLANK(TEXT(Session__c))` | "Session is required (auto-populated from Appointment Date/Time — contact admin if you see this error)." |
 | Appointment__c | Cancellation_Reason_Required | `AND( ISPICKVAL(Status__c, "Cancelled"), ISBLANK(TEXT(Cancellation_Reason__c)) )` | "Please provide a cancellation reason." |
 | Consultation__c | Locked_Cannot_Edit | `AND( ISPICKVAL(PRIORVALUE(Status__c), "Locked"), NOT(ISNEW()) )` | "This consultation is locked and cannot be edited." |
 | Consultation__c | BP_Systolic_Range | `AND( NOT(ISBLANK(Vitals_BP_Systolic__c)), OR(Vitals_BP_Systolic__c < 50, Vitals_BP_Systolic__c > 250) )` | "BP Systolic must be between 50 and 250 mmHg." |
@@ -1181,6 +1186,7 @@ On patient check-in:
 | Consultation__c | Height_Positive | `AND( NOT(ISBLANK(Vitals_Height__c)), Vitals_Height__c <= 0 )` | "Height must be greater than zero." |
 | Consultation__c | Temperature_Range_Fahrenheit | `AND( NOT(ISBLANK(Vitals_Temperature__c)), ISPICKVAL(Vitals_Temperature_Unit__c, "°F"), OR(Vitals_Temperature__c < 90, Vitals_Temperature__c > 110) )` | "Temperature in °F must be between 90 and 110." |
 | Consultation__c | Temperature_Range_Celsius | `AND( NOT(ISBLANK(Vitals_Temperature__c)), ISPICKVAL(Vitals_Temperature_Unit__c, "°C"), OR(Vitals_Temperature__c < 32, Vitals_Temperature__c > 43) )` | "Temperature in °C must be between 32 and 43." |
+| Consultation__c | Temperature_Unit_Required | `AND( NOT(ISBLANK(Vitals_Temperature__c)), ISBLANK(TEXT(Vitals_Temperature_Unit__c)) )` | "Temperature unit (°F or °C) is required when temperature is entered." |
 | Consultation__c | FollowUp_Date_Required | `AND( Follow_Up_Required__c, ISBLANK(Follow_Up_Date__c) )` | "Follow-up date is required when follow-up is checked." |
 | Consultation__c | Patient_Required_After_Trigger | `ISBLANK(Patient__c)` | "Patient is required (auto-populated from Appointment — contact admin if you see this error)." |
 | Consultation__c | Provider_Required_After_Trigger | `ISBLANK(Provider__c)` | "Provider is required (auto-populated from Appointment — contact admin if you see this error)." |
@@ -1191,6 +1197,8 @@ On patient check-in:
 | Prescription_Line_Item__c | Duration_Range | `OR( Duration_Days__c < 1, Duration_Days__c > 90 )` | "Duration must be between 1 and 90 days." |
 | Lab_Report__c | Doctor_Summary_Required | `AND( ISPICKVAL(Status__c, "Reviewed"), ISBLANK(Doctor_Summary__c) )` | "Doctor's summary is required when status is Reviewed." |
 | Invoice__c | Paid_Cannot_Exceed_Total | `Paid_Amount__c > Total_Amount__c` | "Paid amount cannot exceed total." |
+| Invoice__c | Payment_Mode_Required_When_Paid | `AND( OR(ISPICKVAL(Status__c, "Paid"), ISPICKVAL(Status__c, "Partial")), ISBLANK(TEXT(Payment_Mode__c)) )` | "Payment mode is required when payment is recorded." |
+| Invoice__c | Payment_Reference_Required_For_Digital | `AND( OR(ISPICKVAL(Payment_Mode__c, "UPI"), ISPICKVAL(Payment_Mode__c, "Card")), ISBLANK(Payment_Reference__c) )` | "Payment reference is required for UPI/Card transactions." |
 
 ### 9.2 Formula Field Reference (Verified Salesforce Syntax)
 
@@ -1281,8 +1289,9 @@ Total_Amount__c - Paid_Amount__c
 
 #### Invoice_Line_Item__c.Subtotal_Line__c
 ```
-(Unit_Price__c * Quantity__c) - Discount__c
+Unit_Price__c * Quantity__c
 ```
+> **Important — billing math sanity:** This is the **gross** line total. The discount is NOT subtracted here; it's subtracted at the invoice level via `Total_Discount__c` roll-up. If you subtract discount both at the line level AND at the invoice level, you double-count the discount. (Verified in audit pass before v5.2.)
 
 ---
 
@@ -1340,7 +1349,7 @@ The `TriggerHandler` abstract class handles:
 |---|---|---|---|
 | `PatientTrigger` | Patient__c | before insert, before update | Phone normalization, dedupe check, defaults, generate `Public_Visit_Summary_Token__c` on insert |
 | `AppointmentTrigger` | Appointment__c | before insert, before update, after update | Conflict check, set `Session__c`, status transition guard |
-| `ConsultationTrigger` | Consultation__c | before insert, before update, after update | Populate `Patient__c` & `Provider__c` from Appointment, lock enforcement, finalize cascade (Patient counters, Invoice creation, Visit Summary generation) |
+| `ConsultationTrigger` | Consultation__c | before insert, before update, after update | (beforeInsert) Populate `Patient__c` & `Provider__c` from Appointment; (beforeUpdate) stamp `Finalized_DateTime__c` on Draft→Finalized transition; (afterUpdate) finalize cascade: Patient counters, Invoice creation, Visit Summary generation (with recursion guard) |
 | `PrescriptionTrigger` | Prescription__c | before update, after update | Allergy cross-check enforcement, set `Issued_Date__c` on transition to Issued |
 | `PrescriptionLineItemTrigger` | Prescription_Line_Item__c | before insert, before update | Allergy match → set `Allergy_Warning_Triggered` on parent Prescription |
 | `LabOrderTrigger` | Lab_Order__c | before insert, before update | Populate `Patient__c` from parent Consultation (same bulk-SOQL pattern as ConsultationTrigger) |
@@ -1377,7 +1386,7 @@ The `TriggerHandler` abstract class handles:
 | `AppointmentService` | `bookSlot` (FOR UPDATE), `cancel`, `reschedule`, `getAvailableSlots`, `conflictCheck` |
 | `QueueService` | `onCheckIn` (FOR UPDATE), `recalculateQueue`, `getNextPatient`, `assignToken` |
 | `ConsultationService` | `startConsultation`, `populateFromAppointment`, `finalize` (idempotent), `lock` |
-| `PrescriptionService` | `createFromTemplate`, `addLineItem`, `finalize`, `generatePDF` (delegates to LWC) |
+| `PrescriptionService` | `createFromTemplate`, `addLineItem`, `finalize`, `incrementPrintCount` (called by `prescriptionWriter` LWC after client-side jsPDF generation completes) |
 | `AllergyCheckService` | `crossCheckAllergies` (Patient.Allergies vs Medication.Common_Allergens) |
 | `InvoiceService` | `createFromConsultation` (idempotent), `applyPayment`, `calculateTotals` |
 | `LabReportService` | `attachFile` (forces ShareType=I, Visibility=InternalUsers), `markReviewed` |
@@ -1390,6 +1399,7 @@ The `TriggerHandler` abstract class handles:
 | Class | Public Methods |
 |---|---|
 | `PatientSelector` | `byId`, `byContact`, `searchByPhoneOrName`, `byAccount` (family) |
+| `ProviderSelector` | `activeProviders`, `bySpecialty`, `byUser` (drives "my appointments") |
 | `AppointmentSelector` | `byProviderAndDate`, `conflictingSlots`, `todaysQueue`, `upcoming` |
 | `ConsultationSelector` | `byPatient` (history timeline), `byAppointment`, `byProviderAndDate` |
 | `MedicationSelector` | `activeMedications`, `searchByName` |
@@ -1398,6 +1408,8 @@ The `TriggerHandler` abstract class handles:
 | `LabReportSelector` | `pendingReview`, `byPatient` |
 | `InvoiceSelector` | `unpaidByPatient`, `todaySummary` |
 | `ImmunizationSelector` | `byPatient`, `dueScheduled` |
+| `ReferralSelector` | `byPatient`, `byConsultation` |
+| `ClinicHolidaySelector` | `byDateRange`, `byProvider`, `isDateBlocked` |
 
 #### Utilities
 | Class | Responsibility |
@@ -1486,9 +1498,29 @@ for (Consultation__c c : Trigger.new) {
 
 The same bulk-SOQL pattern is used in `LabOrderTriggerHandler.beforeInsert()` and `ReferralNoteTriggerHandler.beforeInsert()` to populate `Patient__c` from their parent Consultation.
 
+#### `ConsultationTriggerHandler.beforeUpdate()` — Stamp transitions
+
+> **Why beforeUpdate for stamping:** In `afterUpdate`, `Trigger.new` records are read-only. To stamp `Finalized_DateTime__c` on the record itself, we must do it in `beforeUpdate`. Cross-object DML (Patient counters, Invoice creation) stays in `afterUpdate`.
+
+```
+For each Consultation in Trigger.new:
+  Consultation__c oldVer = Trigger.oldMap.get(c.Id);
+
+  // Detect Draft → Finalized transition
+  if (oldVer.Status__c != 'Finalized' && c.Status__c == 'Finalized') {
+    c.Finalized_DateTime__c = System.now();
+    // (Visit_Summary_Generated__c stays false — set by afterUpdate VisitSummaryService)
+  }
+
+  // Locked records: validation rule Locked_Cannot_Edit blocks further edits
+  // (uses PRIORVALUE so the transition Finalized → Locked itself is allowed)
+```
+
 #### `ConsultationTriggerHandler.afterUpdate()` — Finalize cascade
 
-> **Idempotency note:** The trigger filters by status TRANSITION (using `Trigger.oldMap` vs `Trigger.newMap`), not by status VALUE. So re-saving an already-Finalized consultation will not re-fire the cascade. This is the correct idempotency mechanism.
+> **Idempotency note:** Filter by status TRANSITION (`Trigger.oldMap` vs `Trigger.newMap`), not status VALUE. Re-saving an already-Finalized consultation will NOT re-fire the cascade.
+>
+> **Recursion guard:** VisitSummaryService.buildSummary() updates `Visit_Summary_Generated__c = true` on the same Consultation, which re-fires `ConsultationTrigger.afterUpdate`. Use a static Set<Id> bypass flag in `TriggerHandler` to skip the cascade for IDs already processed in this transaction.
 
 ```
 // 1. Detect the actual Draft → Finalized transition
@@ -1498,23 +1530,21 @@ for (Consultation__c c : Trigger.new) {
   if (
     oldVer.Status__c != 'Finalized'
     && c.Status__c    == 'Finalized'
+    && !TriggerHandler.isAlreadyProcessed(c.Id)   // recursion guard
   ) {
     newlyFinalizedIds.add(c.Id);
+    TriggerHandler.markProcessed(c.Id);
   }
 }
 if (newlyFinalizedIds.isEmpty()) return;
 
-// 2. Within a single transaction, perform the cascade:
-//    a) Update parent Patient counters (bulk-safe)
-//    b) InvoiceService.createFromConsultation(consultationIds)
-//       — also idempotent: checks for existing Invoice per consultation
-//    c) VisitSummaryService.buildSummary(consultationIds)
-//       — sets Visit_Summary_Generated__c = true
-//    d) Set Finalized_DateTime__c = NOW() on each finalized consultation
-
-// For each Consultation transitioning any status → "Locked":
-//    Validation rule "Locked_Cannot_Edit" enforces no further edits
-//    (uses PRIORVALUE so the transition itself is allowed)
+// 2. Within a single transaction, perform the cascade (cross-object DML):
+//    a) Update parent Patient counters (Last_Visit_Date, Total_Visits++)
+//    b) InvoiceService.createFromConsultation(newlyFinalizedIds)
+//       — also idempotent: SOQL-checks for existing Invoice per consultation before insert
+//    c) VisitSummaryService.buildSummary(newlyFinalizedIds)
+//       — composes HTML, sets Visit_Summary_Generated__c = true via DML
+//       — recursion guard prevents infinite loop
 ```
 
 #### `PatientTriggerHandler.beforeInsert()`
@@ -1628,7 +1658,7 @@ If `Patient_Friendly_Diagnosis__c` is blank, the public page shows: "Please cont
 |---|---|---|---|
 | S1 | Race condition: concurrent slot booking | Critical | `SELECT ... FOR UPDATE` in `AppointmentService.bookSlot()` |
 | S2 | Race condition: token generation on simultaneous check-in | High | FOR UPDATE on today's appointments before assignToken |
-| S3 | Consultation double-finalize → duplicate Invoice / duplicate Visit Summary | High | Idempotency check + UI button disable + atomic transaction |
+| S3 | Consultation double-finalize → duplicate Invoice / duplicate Visit Summary | High | Idempotency check + UI button disable + atomic transaction + recursion guard |
 | S4 | File sharing leak via ContentDocumentLink | Critical | Centralize uploads in `LabReportService.attachFile()` with `ShareType='I'` and `Visibility='InternalUsers'` |
 | S5 | PII in debug logs | Medium | Engineering rule: only log IDs, never full record |
 | S6 | Heap size on lab file upload | Medium | `lightning-file-upload` (streams, bypasses Apex heap) |
@@ -1636,6 +1666,68 @@ If `Patient_Friendly_Diagnosis__c` is blank, the public page shows: "Please cont
 | S8 | Public visit summary URL guessing | High | Token field is 32-char random alphanumeric; URL format `/site/visit/{patientToken}/{consultationId}`; controller validates token-patient-consultation triple |
 | S9 | Soft-delete bypass | Medium | All LWC SOQL adds `WHERE Is_Archived__c = FALSE` via Selector; no controller-bypass |
 | S10 | Custom Metadata leak through controllers | Low | Controllers expose only required CMT values, never the whole record |
+| S11 | Site Guest User misconfiguration → public site cannot read records OR leaks too much | Critical | §11.7 explicit Guest User profile configuration |
+
+### 11.7 Site Guest User Profile Configuration
+
+> **Critical for Sprints 8 & 10:** `without sharing` Apex still respects **profile-level CRUD/FLS**. The Site Guest User profile must be explicitly granted minimal read access — too little and the site shows "Authorization Required"; too much and you leak patient data publicly.
+
+#### What is the Site Guest User?
+When you create a Salesforce Site (Setup → Sites → New), Salesforce auto-creates a **Site Guest User** profile (named like `HMS Site Profile`). Anyone hitting the public URL `/site/booking` or `/site/visit/...` is executing as this profile. By default it has **near-zero permissions**.
+
+#### Required Object Permissions (Read-only — never Edit/Create/Delete)
+
+| Object | Read | Reason |
+|---|---|---|
+| `Provider__c` | ✅ | Public booking page shows provider name + specialty |
+| `Appointment__c` | ✅ | Public booking page reads slot availability |
+| `Patient__c` | ✅ | Public Visit Summary controller validates token |
+| `Consultation__c` | ✅ | Public Visit Summary reads finalized consultation |
+| `Prescription__c` | ✅ | Visit Summary shows prescribed medicines |
+| `Prescription_Line_Item__c` | ✅ | Detail of medicines |
+| `Medication__c` | ✅ | Patient-friendly drug names |
+| `Clinic_Holiday__c` | ✅ | Public booking excludes blocked dates |
+| `Service__c` | ❌ | Not needed publicly |
+| `Invoice__c` | ❌ | Never publicly accessible |
+| `Lab_Order__c` / `Lab_Report__c` | ❌ | Never publicly accessible |
+| `Immunization_Record__c` | ❌ | Never publicly accessible |
+| `Referral_Note__c` | ❌ | Never publicly accessible |
+| `Patient_Consent__c` | ❌ | Never publicly accessible |
+
+#### Required Field-Level Security (Whitelist Only)
+
+Hide all PII from Guest User by default. Explicitly grant Read FLS only on:
+
+**Patient__c (Guest sees these — and only these):** `Public_Visit_Summary_Token__c`, `Id`, `Contact__c`  
+*(Even `Contact__c` lookup must be FLS-enabled for the controller to fetch the linked Contact's first name for the "Hi {FirstName}" greeting.)*
+
+**Contact (standard, Guest sees):** `FirstName`, `Id`
+
+**Consultation__c (Guest sees):** `Id`, `Patient__c`, `Status__c`, `Vitals_BP_Systolic__c`, `Vitals_BP_Diastolic__c`, `Vitals_BP_Display__c`, `Vitals_Pulse__c`, `Vitals_Temperature__c`, `Vitals_Temperature_Unit__c`, `Vitals_SpO2__c`, `Vitals_Weight__c`, `Vitals_Height__c`, `BMI__c`, `Patient_Friendly_Diagnosis__c`, `Advice__c`, `Follow_Up_Date__c`, `Appointment__c`
+
+**Hidden from Guest:** `Diagnosis__c` (clinical shorthand), `Notes__c` (internal), `Chief_Complaint__c` (internal context)
+
+**Provider__c (Guest sees):** `Name`, `Specialty__c`, `Qualification__c`, `Registration_Number__c`, `Active__c`  
+**Hidden:** `Default_Consultation_Fee__c`, `User__c`, `Signature_Content_Document_Id__c`
+
+**Appointment__c (Guest sees — for booking page only):** `Appointment_DateTime__c`, `End_DateTime__c`, `Duration_Minutes__c`, `Provider__c`, `Status__c`, `Session__c`  
+**Hidden:** All patient lookups, queue/token fields, cancellation fields, internal notes
+
+**Prescription__c + Prescription_Line_Item__c (Guest sees for Visit Summary):** `Consultation__c`, all medicine + dosage fields; **Hidden:** `Allergy_Warning_Triggered__c`, `Allergy_Override_Justification__c`
+
+**Medication__c (Guest sees):** `Name`, `Generic_Name__c`, `Patient_Friendly_Description__c`, `Form__c`; **Hidden:** `Common_Allergens__c`
+
+**Clinic_Holiday__c (Guest sees):** `Holiday_Date__c`, `Block_Morning__c`, `Block_Evening__c`, `Provider__c`, `Reason__c`
+
+#### Sharing Settings
+Site Guest User cannot be assigned Permission Sets in Phase 1 (Dev Org limitation). All access flows through the profile + OWD + `without sharing` controller pattern. The controller still uses `Security.stripInaccessible(AccessType.READABLE, records)` as defense-in-depth.
+
+#### Verification Checklist (Sprint 8 end & Sprint 10 end)
+- [ ] Public Visit Summary URL with valid token + consultationId returns the summary
+- [ ] Public Visit Summary URL with wrong token returns 404 (not "Authorization Required")
+- [ ] Public Booking page lists Provider name and available slots
+- [ ] No object/field above marked "Hidden" is ever visible in a public URL response
+- [ ] `Diagnosis__c` (clinical) never appears on the public Visit Summary — only `Patient_Friendly_Diagnosis__c`
 
 ---
 
@@ -1782,9 +1874,18 @@ All callouts: try/catch, log to System.debug (Phase 1) / `Integration_Log__c` (P
 
 ### 14.2 Hierarchy Custom Settings (Per-User Preferences)
 
-| Name | Type | Fields | Use |
+| Name | Type | Use |
+|---|---|---|
+| `User_Preference__c` | Hierarchy Custom Setting | Per-user dashboard preferences |
+
+**Fields on `User_Preference__c`:**
+
+| Field API Name | Type | Default | Description |
 |---|---|---|---|
-| `User_Preference__c` | Hierarchy | Default_Specialty_Filter, Default_Date_Range, Show_Archived_Records | Per-user dashboard preferences |
+| `Default_Specialty_Filter__c` | Text(40) | (blank) | Filter dashboard to one specialty (e.g., "General_Physician"). Blank = show all. |
+| `Default_Date_Range_Days__c` | Number(3,0) | 7 | Default dashboard look-ahead (1–30 days). |
+| `Show_Archived_Records__c` | Checkbox | false | Whether archived records appear in selectors (only true for admins doing data recovery). |
+| `Default_Patient_Search_Field__c` | Picklist | "Phone" | What `patientSearchBar` defaults to: Phone / Name / Patient_Number. |
 
 ### 14.3 Solo → Multi-Doctor Scaling Path
 
@@ -2270,6 +2371,97 @@ private class AppointmentServiceTest {
 }
 ```
 
+### 17.5 CMT Mocking Pattern (Concrete)
+
+> **Why this matters:** Custom Metadata Type records cannot be inserted via DML in test classes — they only deploy via Metadata API. So tests need dependency-injection to swap in mock config values.
+
+**Step 1 — Define interface:**
+```apex
+public interface IConfigurationProvider {
+    Decimal getLateThresholdMinutes();
+    Integer getSlotDurationMinutes();
+    Decimal getDefaultConsultationFee();
+    String  getWorkingDays();
+    Time    getMorningStart();
+    Time    getMorningEnd();
+    Time    getEveningStart();
+    Time    getEveningEnd();
+    Boolean isOnlineBookingEnabled();
+    Boolean isSmsEnabled();
+}
+```
+
+**Step 2 — Real implementation reads CMT:**
+```apex
+public class ConfigurationManager implements IConfigurationProvider {
+    private static Clinic_Configuration__mdt cached;
+
+    private static Clinic_Configuration__mdt getConfig() {
+        if (cached == null) {
+            cached = [
+                SELECT Late_Threshold_Minutes__c, Slot_Duration_Minutes__c,
+                       Default_Consultation_Fee__c, Working_Days__c,
+                       Morning_Start__c, Morning_End__c,
+                       Evening_Start__c, Evening_End__c,
+                       Online_Booking_Enabled__c, SMS_Enabled__c
+                FROM   Clinic_Configuration__mdt
+                WHERE  DeveloperName = 'Default'
+                LIMIT  1
+            ];
+        }
+        return cached;
+    }
+
+    public Decimal getLateThresholdMinutes() {
+        return getConfig().Late_Threshold_Minutes__c;
+    }
+    // ... rest of interface implemented similarly
+}
+```
+
+**Step 3 — Service uses injected provider (default to real implementation):**
+```apex
+public with sharing class AppointmentService {
+    @TestVisible
+    private static IConfigurationProvider config = new ConfigurationManager();
+
+    public static Id bookSlot(Id patientId, Id providerId, DateTime when,
+                              Integer durationMin, String mode) {
+        Decimal graceMin = config.getLateThresholdMinutes();
+        // ... use config values ...
+    }
+}
+```
+
+**Step 4 — Test injects mock:**
+```apex
+@IsTest
+private class AppointmentServiceTest {
+
+    private class MockConfig implements IConfigurationProvider {
+        public Decimal getLateThresholdMinutes() { return 10; }
+        public Integer getSlotDurationMinutes() { return 15; }
+        public Decimal getDefaultConsultationFee() { return 200; }
+        public String  getWorkingDays() { return 'Mon,Tue,Wed,Thu,Fri,Sat'; }
+        public Time    getMorningStart() { return Time.newInstance(10,0,0,0); }
+        public Time    getMorningEnd()   { return Time.newInstance(13,0,0,0); }
+        public Time    getEveningStart() { return Time.newInstance(18,0,0,0); }
+        public Time    getEveningEnd()   { return Time.newInstance(21,0,0,0); }
+        public Boolean isOnlineBookingEnabled() { return true; }
+        public Boolean isSmsEnabled() { return false; }
+    }
+
+    @IsTest
+    static void bookSlot_useMockConfig() {
+        // GIVEN
+        AppointmentService.config = new MockConfig();   // inject mock
+        // ... test as normal ...
+    }
+}
+```
+
+**Why this works:** `@TestVisible` allows test code to overwrite the static `config` reference. Production code uses the real `ConfigurationManager`. Tests use `MockConfig` with deterministic values. Zero dependency on CMT records in test orgs.
+
 ---
 
 ## 18. Naming Conventions & Project Structure
@@ -2648,63 +2840,51 @@ A: You don't. The deviation costs more in confusion across multiple Claude accou
 | Field | Value |
 |---|---|
 | Document | Hospital Management System — Solution Design Document |
-| Version | 5.1 (THE BIBLE — sanity-checked, locked final) |
+| Version | 5.2 (THE BIBLE — second-pass audit fixes, locked final) |
 | Status | Locked — Approved as canonical reference for all Claude project accounts |
 | Date | May 6, 2026 |
 | Author | Principal Solution Architect (with Darshan as Developer-Owner) |
 | Distribution | All Claude project accounts named "Salesforce ☁️ — Doctor 🩺" |
 
-### Changes from v5.0 → v5.1 (Final Sanity-Check Pass)
+### Changes from v5.1 → v5.2 (Second-Pass Audit — runtime/best-practice fixes)
 
-**Critical bug fixes (would have caused build failures):**
-1. **`Locked_Cannot_Edit` validation rule** — used `ISPICKVAL(Status__c, "Locked")` which would fire on the very transition TO Locked, blocking that save. Fixed to use `ISPICKVAL(PRIORVALUE(Status__c), "Locked")` so the transition itself is allowed but subsequent edits are not.
-2. **All vitals validation rules now have `NOT(ISBLANK(...))` guards.** Previously, rules like `Weight_Positive: Vitals_Weight__c <= 0` would fire on every save with no weight entered (since vitals are optional), making consultations unsaveable. Fixed: `BP_Systolic_Range`, `BP_Diastolic_Range`, `Pulse_Range`, `SpO2_Range`, `Weight_Positive`, `Height_Positive`, `Temperature_Range_Fahrenheit`, `Temperature_Range_Celsius`.
-3. **`ConsultationTriggerHandler.beforeInsert()` pseudocode** rewritten with proper bulk SOQL pattern. Previous version implied `Appointment__r.Patient__c` could be dot-walked in `before insert`, which is false in Apex.
-4. **Idempotency note** for `ConsultationTriggerHandler.afterUpdate()` rewritten — now correctly describes `Trigger.oldMap`/`Trigger.newMap` transition detection (the previous reference to `External_Patient_ID` was incorrect).
-5. **Trigger inventory expanded from 8 to 10** — added `LabOrderTrigger` and `ReferralNoteTrigger` (both needed to populate `Patient__c` on those objects from their parent Consultation, per the architecture but missing from v5.0's trigger list).
+This pass found 15 bugs/gaps that v5.1's first audit missed. All applied.
 
-**Architectural clarifications:**
-6. **Trigger-populated lookup fields** (`Consultation.Patient__c`, `Consultation.Provider__c`, `Lab_Order.Patient__c`, `Referral_Note.Patient__c`) are now explicitly **field-level Required = NO**, with validation rules (`Patient_Required_After_Trigger`, `Provider_Required_After_Trigger`) enforcing non-null after the trigger fires. This avoids the layout/API-tier conflict where Apex DML would fail before the before-insert trigger could run.
-7. **Sprint 8 token backfill** — Added explicit `scripts/apex/backfill_patient_tokens.apex` task and acceptance criterion. Patients created in Sprints 1–7 (before `PatientTrigger` token-generation logic exists) need a one-time backfill of `Public_Visit_Summary_Token__c`.
+**Critical (build/runtime blockers):**
+1. **Invoice billing math double-subtracted discount.** `Subtotal_Line__c` was `(Unit_Price × Qty) - Discount`, then `Total_Amount__c = Subtotal - Total_Discount` subtracted it again. Fixed: `Subtotal_Line__c = Unit_Price × Quantity` (gross). Net is computed once at the invoice level via `Total_Discount__c` roll-up.
+2. **`ConsultationTrigger.afterUpdate()` tried to set `Finalized_DateTime__c` on `Trigger.new`** — illegal in afterUpdate. Split: `beforeUpdate` stamps `Finalized_DateTime__c` on the record itself; `afterUpdate` handles cross-object cascade (Patient counters, Invoice, Visit Summary). Added recursion guard for the Visit_Summary_Generated__c update.
+3. **`Appointment__c.Session__c` was Required=Yes but trigger-populated** — same conflict pattern as Consultation.Patient__c. Fixed: field-level Required = NO; validation rule `Session_Required_After_Trigger` enforces non-null.
+4. **Site Guest User profile configuration completely missing** — would cause "Authorization Required" errors in Sprints 8 & 10. Added §11.7 with exact object/FLS grants for the Guest User profile, defense-in-depth via `Security.stripInaccessible`, and a verification checklist.
 
-**Sprint-progression fixes:**
-8. **Lightning App built progressively.** Section 5 rewritten — Sprint 1 creates the app with Home + Patients tabs only; each later sprint adds its own tab as the underlying object/LWC becomes available. v5.0 had Sprint 1 trying to add 9 tabs for objects that didn't yet exist.
-9. **Home page evolution documented.** Sprint 1 = standard Lightning Home (placeholder); Sprint 3 = `dailyDashboard` v1; Sprint 10 = `dailyDashboard` v2. v5.0 implied `dailyDashboard` was on the home page from Sprint 1.
+**High (data integrity / UX gaps):**
+5. **Lab_Report.Status** had `Abnormal-Flagged` conflicting with `Critical_Value_Flag__c` checkbox. Removed `Abnormal-Flagged` from picklist — Status is now `{Received, Reviewed}` and the checkbox is the abnormal indicator.
+6. **Reschedule to past time was not blocked.** `Apt_Not_In_Past` rule rewritten to also fire on `ISCHANGED(Appointment_DateTime__c)`, with safe-status exclusions for Completed/Cancelled/No-Show records that legitimately exist in the past.
+7. **Payment fields had no conditional requirement.** Added `Payment_Mode_Required_When_Paid` and `Payment_Reference_Required_For_Digital` validation rules.
+8. **Three Selector classes were missing** despite architectural principle that all SOQL goes through Selectors. Added `ProviderSelector`, `ClinicHolidaySelector`, `ReferralSelector`.
 
-**New artifact:**
-10. **`Clinic_Holiday__c` object** (§7.19) — added as the underlying data model for the `Holiday_Block_Screen` Screen Flow, which v5.0 referenced without specifying storage. Built in Sprint 10 alongside the public booking site. Object count is now 19.
+**Medium (best-practice improvements):**
+9. **Print_Count increment mechanism wasn't specified.** Renamed `PrescriptionService.generatePDF` to `incrementPrintCount`, called by LWC after client-side jsPDF completes.
+10. **Temperature without unit could be saved.** Added `Temperature_Unit_Required` validation rule.
+11. **`Public_Visit_Summary_Token__c` not explicitly Unique.** Marked Unique (Case-Sensitive). TokenGenerator retries on duplicate-key collision.
+12. **CMT mocking pattern was hand-waved.** Added §17.5 with full code skeleton: `IConfigurationProvider` interface, `ConfigurationManager` real impl, `@TestVisible` injection pattern, `MockConfig` test helper.
+13. **`User_Preference__c` field types unspecified.** Added field table (4 fields with types, defaults, descriptions).
 
-**Salesforce-setting clarifications:**
-11. **"Treat blank fields as blanks" callout** added at the top of §9.2. Critical for any formula field that uses `null` as a return value (BMI, EDD, BP_Display, Quantity). Without this setting, blank Number inputs are coerced to 0 and break the IF guards.
-12. **`FollowUp_Date_Required` rule** simplified from `Follow_Up_Required__c = TRUE` to just `Follow_Up_Required__c` (idiomatic for a checkbox).
+**Low (polish):**
+14. **Day 0 missing "First Day of Week = Monday"** for Indian Mon–Sat week alignment.
+15. **`Patient_Family_Link__c` (Phase 2) had no self-reference block.** Added Phase 2 validation rule note.
+
+**Count adjustments:**
+- Validation Rules: ~26 → ~30 (added Session_Required_After_Trigger, Temperature_Unit_Required, Payment_Mode_Required_When_Paid, Payment_Reference_Required_For_Digital)
+- Selectors: 9 → 12 (added Provider, ClinicHoliday, Referral selectors)
+- Security risks tracked: 10 → 11 (added S11 Site Guest User misconfiguration)
+
+### Changes from v5.0 → v5.1 (recap — first audit pass)
+
+(Locked_Cannot_Edit PRIORVALUE fix; vitals blank guards on 8 rules; ConsultationTrigger beforeInsert bulk-SOQL pattern; trigger inventory expanded 8→10; trigger-populated lookup pattern with validation rules; Sprint 8 token backfill; progressive Lightning App build; `Clinic_Holiday__c` object added; "Treat blank as blanks" formula setting callout.)
 
 ### Changes from v4.0 → v5.0 (recap)
 
-**Added (gap closures from v4):**
-- Section 0: How To Read This Document — multi-account workflow, versioning discipline
-- Section 4: Day 0 Salesforce Setup — currency, locale, timezone, My Domain, verification checklist
-- Section 5: Lightning Application & Navigation
-- Section 9: Validation Rules & Formula Reference
-- Section 10.6: Trigger Logic Specifications
-- Section 11.5: Public Site URL Specifications
-- Section 18: Naming Conventions & Project Structure
-- Section 19: Glossary
-- Section 20.4: Health Tips Seed Data — 15 tips
-- Section 22: FAQ
-- Maternity-specific fields on Patient__c
-- Sprint 1 acceptance criteria included Lightning App existence and Day 0 verification
-
-**Bug fixes from v4:**
-- BMI formula now properly handles null Height (uses `NOT(ISBLANK(...))`)
-- Token_Display formula now handles null Token_Number (uses outer IF)
-- Vitals_BP_Display formula now handles partial nulls
-- All formula fields explicitly verified for Salesforce syntax compliance
-
-**Clarifications:**
-- CMT count corrected to 9
-- Account naming convention explicitly stated (Family vs Singleton)
-- Visit Summary fallback when `Patient_Friendly_Diagnosis` is blank
-- Provider.User__c drives "my appointments" filtering
+(Section 0 multi-account workflow; Section 4 Day 0 setup; Section 5 Lightning App; Section 9 validation+formula reference; Section 10.6 trigger pseudocode; Section 11.5 public site URL specs; Section 18 naming conventions; Section 19 glossary; Section 20.4 health tips seed; Section 22 FAQ; Maternity fields LMP/EDD/Gravida/Para; BMI/Token/BP_Display formulas fixed for null handling.)
 
 ### Versioning Rules (Restated)
 
@@ -2714,6 +2894,7 @@ A: You don't. The deviation costs more in confusion across multiple Claude accou
 | Sprint complete with no design change | none |
 | New field on existing object | v5.x (minor) |
 | New object or new relationship | v5.x (minor) |
+| Bug fix to validation rule / formula / trigger spec | v5.x (minor) |
 | New phase or paid-feature inclusion | v6.0 (major) + new section |
 
 ### Next Review
@@ -2728,4 +2909,4 @@ This document is the canonical and final source for the build. It is the bible. 
 
 ---
 
-**End of Solution Design Document v5.1 — THE BIBLE — FINAL**
+**End of Solution Design Document v5.2 — THE BIBLE — FINAL**
